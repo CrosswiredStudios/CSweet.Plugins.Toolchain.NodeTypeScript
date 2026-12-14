@@ -43,8 +43,8 @@ for (const cwd of fixtures) {
     await rm(path.join(cwd, "dist"), { recursive: true, force: true });
     await rm(path.join(cwd, "test-results"), { recursive: true, force: true });
     command(cwd, "ci", "--offline", "--ignore-scripts", "--no-audit", "--fund=false");
-    for (const step of ["lint", "test", "build", "smoke"]) command(cwd, "run", step);
-    runs.push(JSON.stringify([await manifest(path.join(cwd, "dist")), await manifest(path.join(cwd, "test-results"))]));
+    for (const step of recipe === "vite" ? ["build"] : ["lint", "test", "build", "smoke"]) command(cwd, "run", step);
+    runs.push(JSON.stringify([await manifest(path.join(cwd, "dist")), recipe === "vite" ? [] : await manifest(path.join(cwd, "test-results"))]));
     console.log(`${recipe}: offline fixture pass ${pass} completed`);
   }
   if (runs[0] !== runs[1]) throw new Error(`${recipe}: output or capture differs between clean passes`);

@@ -27,6 +27,16 @@
       "certificationFixtures": [
         { "key": "babylon-clean-scaffold", "resource": "fixtures/babylon", "expectedCheckKeys": ["scaffold", "import", "restore", "build", "test", "smoke", "capture", "package", "provenance", "failure-reporting", "duplicate-recovery", "reproducibility"] }
       ]
+    },
+    {
+      "key": "vite.static.v1",
+      "operations": ["restore", "build", "package"],
+      "targetKeys": ["web"],
+      "configurationSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "requiredEnvironmentProfileKeys": ["office.windows-x64.node-24.v1", "office.linux-x64.node-24.v1"],
+      "certificationFixtures": [
+        { "key": "vite-static", "resource": "fixtures/vite", "expectedCheckKeys": ["restore", "build", "package", "provenance", "failure-reporting", "duplicate-recovery", "reproducibility"] }
+      ]
     }
   ]
 }

@@ -18,7 +18,7 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
 
     public const string DescribeCapability = "toolchain.node-typescript.execute.v1";
     public override string AgentId => "com.csweet.toolchain.node-typescript";
-    public override string Version => "1.0.4";
+    public override string Version => "1.1.0";
 
     protected override Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
         AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken cancellationToken) =>
@@ -87,7 +87,20 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             if (observed["node"] != "24.15.0" || observed["npm"] != "11.12.1")
                 throw new InvalidOperationException("The Office image does not provide the exact declared Node 24.15.0 and npm 11.12.1 runtime.");
             RequireFile(inputRoot, "package-lock.json");
-            foreach (var command in new[] { "ci --offline --ignore-scripts --no-audit --fund=false", "run lint", "run test", "run build", "run smoke" })
+            var site = build.RecipeKey == "vite.static.v1";
+            if (site)
+            {
+                using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(inputRoot, "package.json"), token));
+                var root = manifest.RootElement;
+                if (!new[] { "dependencies", "devDependencies" }.Any(key =>
+                        root.TryGetProperty(key, out var packages) && packages.TryGetProperty("vite", out _)) ||
+                    !root.TryGetProperty("scripts", out var scripts) || !scripts.TryGetProperty("build", out var script) ||
+                    script.GetString() is not ("vite build" or "tsc && vite build" or "tsc -b && vite build" or "tsc --noEmit && vite build"))
+                    throw new InvalidOperationException("This recipe requires a locked Vite project with a standard production build script.");
+            }
+            const string restore = "ci --offline --ignore-scripts --no-audit --fund=false";
+            foreach (var command in site ? new[] { restore, "run build" } :
+                new[] { restore, "run lint", "run test", "run build", "run smoke" })
             {
                 var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 commands.Add("npm " + command);
@@ -95,13 +108,14 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
                 build = await context.Platform.HeartbeatBuildAsync(new HeartbeatBuildRequest(build.Id,
                     build.ClaimId!.Value, build.Revision, TimeSpan.FromMinutes(10), $"heartbeat:{build.Id:N}:{build.Revision}"), token);
             }
-            foreach (var package in new[] { "playwright", "vite", "vitest" })
+            foreach (var package in site ? new[] { "vite" } : new[] { "playwright", "vite", "vitest" })
             {
                 using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(inputRoot, "node_modules", package, "package.json"), token));
                 observed[package] = metadata.RootElement.GetProperty("version").GetString()!;
             }
-            if (observed["playwright"] != "1.62.1")
+            if (!site && observed["playwright"] != "1.62.1")
                 throw new InvalidOperationException("The restored Playwright version does not match the declared toolchain.");
+            RequireFile(inputRoot, Path.Combine("dist", "index.html"));
             CopyDirectory(Path.Combine(inputRoot, "dist"), Path.Combine(outputRoot, "dist"));
             var testResults = Path.Combine(inputRoot, "test-results");
             if (Directory.Exists(testResults)) CopyDirectory(testResults, Path.Combine(outputRoot, "captures"));
@@ -109,19 +123,20 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             var outputs = BuildManifest(outputRoot);
             var lockHash = Sha256(Path.Combine(inputRoot, "package-lock.json"));
             var manifestHash = HashManifest(outputs);
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.0.4",
+            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.1.0",
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), lockHash, commands,
                 build.SourceRevision, manifestHash, logs.Select((_, i) => $"log:{i + 1}").ToList());
             await AwaitOutputIngestionAsync(token);
             await context.Platform.ReportBuildAsync(new ReportBuildV2Request(build.Id, build.ClaimId!.Value,
                 build.Revision, DeliveryBuildStatuses.Succeeded, outputs, provenance,
-                [new BuildValidationReport("toolchain.web-game.v1", "Passed", "Lint, unit tests, production build, and Playwright smoke capture passed.", [], [])],
+                [site ? new BuildValidationReport("toolchain.vite.static.v1", "Passed", "Locked offline restore and production packaging passed. Browser verification remains with QA.", [], [])
+                    : new BuildValidationReport("toolchain.web-game.v1", "Passed", "Lint, unit tests, production build, and Playwright smoke capture passed.", [], [])],
                 null, null, $"report:{build.Id:N}:{build.Attempt}"), token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.0.4",
+            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.1.0",
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), string.Empty, commands,
                 build.SourceRevision, string.Empty, logs.Select((_, i) => $"log:{i + 1}").ToList());

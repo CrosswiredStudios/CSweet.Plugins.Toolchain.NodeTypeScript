@@ -5,12 +5,19 @@ Executes the certified Node and TypeScript web build recipes declared by this pr
 ## Contract
 
 - Package ID: `com.csweet.toolchain.node-typescript`
-- Version: `1.0.4`
+- Version: `1.1.0`
 - Provides: `toolchain.node-typescript.execute.v1`
 - Activation: manual
 - Requested platform capabilities: read targeted builds, claim an assigned build, renew its lease, and report validated outputs. Broker-derived identities and certified Office environments govern execution.
 - Event subscriptions: none
 - Network access: none
+
+## Vite static sites
+
+`vite.static.v1` requires a checked-in npm lockfile, a Vite dependency and a standard Vite build
+script. Supported scripts run `vite build` directly or after `tsc`, `tsc -b` or `tsc --noEmit`.
+Certification and production builds use the prepared offline cache. The provider packages `dist/index.html`
+and its site assets. QA must separately verify browser behavior. This recipe runs no development server.
 
 ## Develop
 
