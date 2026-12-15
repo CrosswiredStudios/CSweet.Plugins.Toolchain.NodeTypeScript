@@ -18,7 +18,7 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
 
     public const string DescribeCapability = "toolchain.node-typescript.execute.v1";
     public override string AgentId => "com.csweet.toolchain.node-typescript";
-    public override string Version => "1.1.0";
+    public override string Version => "1.2.0";
 
     protected override Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
         AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken cancellationToken) =>
@@ -61,9 +61,9 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
         await ExecuteBuildAsync(claimed, context, cancellationToken);
     }
 
-    private static async Task AwaitOutputIngestionAsync(CancellationToken token)
+    private async Task AwaitOutputIngestionAsync(CancellationToken token)
     {
-        var root = RequireSandboxRoot("CSWEET_BUILD_OUTPUT_ROOT");
+        var root = Sandbox("CSWEET_BUILD_OUTPUT_ROOT");
         await File.WriteAllTextAsync(Path.Combine(root, ".csweet-adapter-complete"), "ready", token);
         var acknowledged = Path.Combine(root, ".csweet-output-uploaded");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
@@ -71,10 +71,14 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
         while (!File.Exists(acknowledged)) await Task.Delay(TimeSpan.FromMilliseconds(100), timeout.Token);
     }
 
-    private static async Task ExecuteBuildAsync(DeliveryBuildV2 build, AgentRuntimeContext context, CancellationToken token)
+    internal Func<HttpClient> OpenBroker { get; init; } = PinnedRestore.Connect;
+    internal Func<string, string> Sandbox { get; init; } = RequireSandboxRoot;
+    internal Func<string, IReadOnlyList<string>, string, CancellationToken, Task<string>> Execute { get; init; } = RunAsync;
+
+    private async Task ExecuteBuildAsync(DeliveryBuildV2 build, AgentRuntimeContext context, CancellationToken token)
     {
-        var inputRoot = RequireSandboxRoot("CSWEET_BUILD_INPUT_ROOT");
-        var outputRoot = RequireSandboxRoot("CSWEET_BUILD_OUTPUT_ROOT");
+        var inputRoot = Sandbox("CSWEET_BUILD_INPUT_ROOT");
+        var outputRoot = Sandbox("CSWEET_BUILD_OUTPUT_ROOT");
         var commands = new List<string>(); var logs = new List<string>();
         var observed = new Dictionary<string, string>(StringComparer.Ordinal);
         try
@@ -82,7 +86,7 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             foreach (var tool in new[] { "node", "npm" })
             {
                 commands.Add(tool + " --version");
-                observed[tool] = (await RunAsync(tool, ["--version"], inputRoot, token)).Trim().TrimStart('v');
+                observed[tool] = (await Execute(tool, ["--version"], inputRoot, token)).Trim().TrimStart('v');
             }
             if (observed["node"] != "24.15.0" || observed["npm"] != "11.12.1")
                 throw new InvalidOperationException("The Office image does not provide the exact declared Node 24.15.0 and npm 11.12.1 runtime.");
@@ -104,7 +108,17 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             {
                 var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 commands.Add("npm " + command);
-                logs.Add(await RunAsync("npm", args, inputRoot, token));
+                try { logs.Add(await Execute("npm", args, inputRoot, token)); }
+                catch (InvalidOperationException error) when (command == restore &&
+                    error.Message.Contains("ENOTCACHED", StringComparison.Ordinal) &&
+                    string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_CERTIFICATION_FIXTURE_RESOURCE")))
+                {
+                    using var broker = OpenBroker();
+                    await PinnedRestore.FillAsync(build.Id, inputRoot, broker, Execute, token);
+                    commands.Add("npm cache add --offline --ignore-scripts (approved packages)");
+                    commands.Add("npm " + restore);
+                    logs.Add(await Execute("npm", args, inputRoot, token));
+                }
                 build = await context.Platform.HeartbeatBuildAsync(new HeartbeatBuildRequest(build.Id,
                     build.ClaimId!.Value, build.Revision, TimeSpan.FromMinutes(10), $"heartbeat:{build.Id:N}:{build.Revision}"), token);
             }
@@ -123,7 +137,7 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             var outputs = BuildManifest(outputRoot);
             var lockHash = Sha256(Path.Combine(inputRoot, "package-lock.json"));
             var manifestHash = HashManifest(outputs);
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.1.0",
+            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.2.0",
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), lockHash, commands,
                 build.SourceRevision, manifestHash, logs.Select((_, i) => $"log:{i + 1}").ToList());
@@ -136,12 +150,13 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.1.0",
+            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.2.0",
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), string.Empty, commands,
                 build.SourceRevision, string.Empty, logs.Select((_, i) => $"log:{i + 1}").ToList());
             await context.Platform.ReportBuildAsync(new ReportBuildV2Request(build.Id, build.ClaimId!.Value,
-                build.Revision, DeliveryBuildStatuses.Failed, [], provenance, [], "node-toolchain-failed",
+                build.Revision, DeliveryBuildStatuses.Failed, [], provenance, [],
+                exception is PackageReviewRequired ? "npm-approval-required" : "node-toolchain-failed",
                 exception.Message, $"failure:{build.Id:N}:{build.Attempt}"), token);
         }
     }

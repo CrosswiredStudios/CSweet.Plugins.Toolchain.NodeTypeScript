@@ -5,7 +5,7 @@ Executes the certified Node and TypeScript web build recipes declared by this pr
 ## Contract
 
 - Package ID: `com.csweet.toolchain.node-typescript`
-- Version: `1.1.0`
+- Version: `1.2.0`
 - Provides: `toolchain.node-typescript.execute.v1`
 - Activation: manual
 - Requested platform capabilities: read targeted builds, claim an assigned build, renew its lease, and report validated outputs. Broker-derived identities and certified Office environments govern execution.
@@ -34,7 +34,9 @@ Keep `csweet-plugin.json` at the repository root. Import a reviewed GitHub commi
 clone this repository as an immediate child of C-Sweet's configured local agent catalog. Review
 the exact manifest, grants, activation mode, and source before approving installation.
 
-Built with `CSweet.Agent.SDK` 5.5.0.
+Built with `CSweet.Agent.SDK` 5.62.0.
+
+When a project restore reports `ENOTCACHED`, the provider requests missing tarballs over the existing Office build broker. The broker accepts only content pinned by the exact private source lockfile and approved for this project. The guest verifies SHA-512 again, seeds the temporary npm cache without install scripts, and repeats the offline install once. The source, lockfile, certification fixtures and network policy remain unchanged. Use Project Delivery to review new dependencies. This requires Headquarters with `npm-pinned-v1` support and certification of the updated provider.
 
 Published releases include a Linux x64 `.cspb` and SHA-256 checksum. Import that published bundle through Settings > Plugins, review its four targeted build grants, then certify the adapter on an eligible Office image. Installation alone does not certify build capacity.
 
