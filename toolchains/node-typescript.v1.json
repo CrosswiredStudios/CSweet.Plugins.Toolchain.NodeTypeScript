@@ -3,6 +3,7 @@
   "version": 1,
   "displayName": "Node.js TypeScript Web Game Toolchain",
   "allowedDependencyRegistryHosts": ["registry.npmjs.org"],
+  "dependencyRestore": "npm-pinned-v1",
   "requiredExecutableVersions": { "node": "24.15.0", "npm": "11.12.1", "playwright": "1.62.1", "chromium": "pinned-by-office-image" },
   "outputPolicy": { "maximumFileCount": 10000, "maximumFileBytes": 2147483648, "maximumTotalBytes": 4294967296, "denySymlinks": true, "denyAbsolutePaths": true },
   "supportedContentTypes": ["text/html", "text/css", "text/javascript", "application/javascript", "application/json", "image/png", "video/webm", "text/plain", "application/zip"],
