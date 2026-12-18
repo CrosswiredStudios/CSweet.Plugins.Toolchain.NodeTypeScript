@@ -10,6 +10,9 @@ namespace CSweet.Plugins.Toolchain.NodeTypeScript;
 internal sealed class PackageReviewRequired() : Exception(
     "Review the locked npm packages in Project Delivery. Approval resumes the affected builds.");
 
+internal sealed class BuildAuthorizationInterrupted() : Exception(
+    "Build authorization was interrupted during package restore. Check the pipeline and Office assignment before retrying.");
+
 internal static class PinnedRestore
 {
     internal static HttpClient Connect()
@@ -67,7 +70,11 @@ internal static class PinnedRestore
                     using var request = new ByteArrayContent(JsonSerializer.SerializeToUtf8Bytes(new
                         { url = $"csweet-npm://build/{build:N}/{digest}/{pin}", offset = file.Position, maximumBytes = size }));
                     using var response = await broker.PostAsync("/build/fetch", request, ct);
-                    if (response.StatusCode == HttpStatusCode.Forbidden) throw new PackageReviewRequired();
+                    if (response.StatusCode == HttpStatusCode.Forbidden &&
+                        response.Headers.TryGetValues("X-CSweet-Package-Approval", out var approval) &&
+                        approval.SequenceEqual(["required"])) throw new PackageReviewRequired();
+                    if (response.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.Forbidden or HttpStatusCode.Unauthorized)
+                        throw new BuildAuthorizationInterrupted();
                     response.EnsureSuccessStatusCode();
                     var chunk = await response.Content.ReadAsByteArrayAsync(ct);
                     total += chunk.Length;

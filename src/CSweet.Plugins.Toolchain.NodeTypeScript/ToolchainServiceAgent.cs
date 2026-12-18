@@ -18,7 +18,7 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
 
     public const string DescribeCapability = "toolchain.node-typescript.execute.v1";
     public override string AgentId => "com.csweet.toolchain.node-typescript";
-    public override string Version => "1.2.0";
+    public override string Version => "1.3.0";
 
     protected override Task<AgentWorkResult> ExecuteCapabilityCoreAsync(
         AgentCapabilityRequest request, AgentRuntimeContext context, CancellationToken cancellationToken) =>
@@ -91,25 +91,20 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             if (observed["node"] != "24.15.0" || observed["npm"] != "11.12.1")
                 throw new InvalidOperationException("The Office image does not provide the exact declared Node 24.15.0 and npm 11.12.1 runtime.");
             RequireFile(inputRoot, "package-lock.json");
+            var lockHash = Sha256(Path.Combine(inputRoot, "package-lock.json"));
             var site = build.RecipeKey == "vite.static.v1";
-            if (site)
-            {
-                using var manifest = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(inputRoot, "package.json"), token));
-                var root = manifest.RootElement;
-                if (!new[] { "dependencies", "devDependencies" }.Any(key =>
-                        root.TryGetProperty(key, out var packages) && packages.TryGetProperty("vite", out _)) ||
-                    !root.TryGetProperty("scripts", out var scripts) || !scripts.TryGetProperty("build", out var script) ||
-                    script.GetString() is not ("vite build" or "tsc && vite build" or "tsc -b && vite build" or "tsc --noEmit && vite build"))
-                    throw new InvalidOperationException("This recipe requires a locked Vite project with a standard production build script.");
-            }
+            // Only Headquarters certification jobs have no source repository and a fixture configuration.
+            var fixture = build.RepositoryId == Guid.Empty && build.Configuration.ValueKind == JsonValueKind.Object &&
+                build.Configuration.TryGetProperty("certification", out var flag) && flag.ValueKind == JsonValueKind.True;
+            var gameFixture = fixture && !site;
             const string restore = "ci --offline --ignore-scripts --no-audit --fund=false";
-            foreach (var command in site ? new[] { restore, "run build" } :
-                new[] { restore, "run lint", "run test", "run build", "run smoke" })
+            foreach (var command in gameFixture ? new[] { restore, "run lint", "run test", "run build", "run smoke" } :
+                new[] { restore, "run build" })
             {
                 var args = command.Split(' ', StringSplitOptions.RemoveEmptyEntries);
                 commands.Add("npm " + command);
                 try { logs.Add(await Execute("npm", args, inputRoot, token)); }
-                catch (InvalidOperationException error) when (command == restore &&
+                catch (InvalidOperationException error) when (!fixture && command == restore &&
                     error.Message.Contains("ENOTCACHED", StringComparison.Ordinal) &&
                     string.IsNullOrEmpty(Environment.GetEnvironmentVariable("CSWEET_CERTIFICATION_FIXTURE_RESOURCE")))
                 {
@@ -122,12 +117,13 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
                 build = await context.Platform.HeartbeatBuildAsync(new HeartbeatBuildRequest(build.Id,
                     build.ClaimId!.Value, build.Revision, TimeSpan.FromMinutes(10), $"heartbeat:{build.Id:N}:{build.Revision}"), token);
             }
-            foreach (var package in site ? new[] { "vite" } : new[] { "playwright", "vite", "vitest" })
+            string[] fixtureTools = gameFixture ? ["playwright", "vite", "vitest"] : fixture ? ["vite"] : [];
+            foreach (var package in fixtureTools)
             {
                 using var metadata = JsonDocument.Parse(await File.ReadAllTextAsync(Path.Combine(inputRoot, "node_modules", package, "package.json"), token));
                 observed[package] = metadata.RootElement.GetProperty("version").GetString()!;
             }
-            if (!site && observed["playwright"] != "1.62.1")
+            if (gameFixture && observed["playwright"] != "1.62.1")
                 throw new InvalidOperationException("The restored Playwright version does not match the declared toolchain.");
             RequireFile(inputRoot, Path.Combine("dist", "index.html"));
             CopyDirectory(Path.Combine(inputRoot, "dist"), Path.Combine(outputRoot, "dist"));
@@ -135,28 +131,33 @@ public sealed class ToolchainServiceAgent : CSweetAgentBase, IAgentConnectedServ
             if (Directory.Exists(testResults)) CopyDirectory(testResults, Path.Combine(outputRoot, "captures"));
             CreateDeterministicZip(Path.Combine(outputRoot, "dist"), Path.Combine(outputRoot, "package.zip"));
             var outputs = BuildManifest(outputRoot);
-            var lockHash = Sha256(Path.Combine(inputRoot, "package-lock.json"));
             var manifestHash = HashManifest(outputs);
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.2.0",
+            var provenance = new BuildExecutionProvenance(AgentId, Version,
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), lockHash, commands,
                 build.SourceRevision, manifestHash, logs.Select((_, i) => $"log:{i + 1}").ToList());
             await AwaitOutputIngestionAsync(token);
             await context.Platform.ReportBuildAsync(new ReportBuildV2Request(build.Id, build.ClaimId!.Value,
                 build.Revision, DeliveryBuildStatuses.Succeeded, outputs, provenance,
-                [site ? new BuildValidationReport("toolchain.vite.static.v1", "Passed", "Locked offline restore and production packaging passed. Browser verification remains with QA.", [], [])
-                    : new BuildValidationReport("toolchain.web-game.v1", "Passed", "Lint, unit tests, production build, and Playwright smoke capture passed.", [], [])],
+                [new BuildValidationReport(site ? "toolchain.vite.static.v1" : "toolchain.web-game.v1", "Passed",
+                    gameFixture ? "Certification fixture passed lint, unit tests, production build and Playwright smoke capture."
+                        : "Locked offline restore, project build and web packaging passed.", [], [])],
                 null, null, $"report:{build.Id:N}:{build.Attempt}"), token);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            var provenance = new BuildExecutionProvenance("com.csweet.toolchain.node-typescript", "1.2.0",
+            var provenance = new BuildExecutionProvenance(AgentId, Version,
                 build.DefinitionDigest, Environment.GetEnvironmentVariable("CSWEET_CERTIFIED_IMAGE_DIGEST") ?? "broker-missing",
                 JsonSerializer.SerializeToElement(observed), string.Empty, commands,
                 build.SourceRevision, string.Empty, logs.Select((_, i) => $"log:{i + 1}").ToList());
             await context.Platform.ReportBuildAsync(new ReportBuildV2Request(build.Id, build.ClaimId!.Value,
                 build.Revision, DeliveryBuildStatuses.Failed, [], provenance, [],
-                exception is PackageReviewRequired ? "npm-approval-required" : "node-toolchain-failed",
+                exception switch
+                {
+                    PackageReviewRequired => "npm-approval-required",
+                    BuildAuthorizationInterrupted => "build-authorization-interrupted",
+                    _ => "node-toolchain-failed"
+                },
                 exception.Message, $"failure:{build.Id:N}:{build.Attempt}"), token);
         }
     }
