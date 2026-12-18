@@ -25,6 +25,8 @@ public sealed class ManifestTests
         Assert.NotEmpty(recipes);
         foreach (var recipe in recipes)
         {
+            Assert.Empty(recipe.GetProperty("projectRequirements").EnumerateArray());
+            Assert.Contains("npm run build", recipe.GetProperty("configurationSchema").GetProperty("description").GetString());
             var fixtures = recipe.GetProperty("certificationFixtures").EnumerateArray().ToArray();
             Assert.NotEmpty(fixtures);
             foreach (var fixture in fixtures)

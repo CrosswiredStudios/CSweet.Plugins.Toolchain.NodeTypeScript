@@ -5,19 +5,20 @@ Executes the certified Node and TypeScript web build recipes declared by this pr
 ## Contract
 
 - Package ID: `com.csweet.toolchain.node-typescript`
-- Version: `1.2.0`
+- Version: `1.3.0`
 - Provides: `toolchain.node-typescript.execute.v1`
 - Activation: manual
 - Requested platform capabilities: read targeted builds, claim an assigned build, renew its lease, and report validated outputs. Broker-derived identities and certified Office environments govern execution.
 - Event subscriptions: none
 - Network access: none
 
-## Vite static sites
+## Project builds
 
-`vite.static.v1` requires a checked-in npm lockfile, a Vite dependency and a standard Vite build
-script. Supported scripts run `vite build` directly or after `tsc`, `tsc -b` or `tsc --noEmit`.
-Certification and production builds use the prepared offline cache. The provider packages `dist/index.html`
-and its site assets. QA must separately verify browser behavior. This recipe runs no development server.
+All three recipes restore the checked-in npm lockfile offline, run the project's `npm run build`
+and package `dist/index.html` and its assets. The team chooses the implementation and checks.
+Each recipe declares an empty `projectRequirements` list. Only provider certification runs
+the web game fixtures' lint, unit tests and Playwright smoke captures. A successful project
+build makes no claim about those checks or independent QA.
 
 ## Develop
 
@@ -35,6 +36,11 @@ clone this repository as an immediate child of C-Sweet's configured local agent 
 the exact manifest, grants, activation mode, and source before approving installation.
 
 Built with `CSweet.Agent.SDK` 5.62.0.
+
+Use Headquarters with the updated package broker before installing 1.3.0.
+Only HTTP 403 with `X-CSweet-Package-Approval: required` identifies an unapproved
+lockfile entry. A generic denial or HTTP 409 produces `build-authorization-interrupted`
+and keeps the project's existing package permissions intact.
 
 When a project restore reports `ENOTCACHED`, the provider requests missing tarballs over the existing Office build broker. The broker accepts only content pinned by the exact private source lockfile and approved for this project. The guest verifies SHA-512 again, seeds the temporary npm cache without install scripts, and repeats the offline install once. The source, lockfile, certification fixtures and network policy remain unchanged. Use Project Delivery to review new dependencies. This requires Headquarters with `npm-pinned-v1` support and certification of the updated provider.
 

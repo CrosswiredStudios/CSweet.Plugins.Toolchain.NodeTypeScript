@@ -11,9 +11,10 @@
   "recipes": [
     {
       "key": "phaser.web-2d.v1",
+      "projectRequirements": [],
       "operations": ["scaffold", "import", "restore", "build", "test", "run", "capture", "package", "publish-preparation"],
       "targetKeys": ["web"],
-      "configurationSchema": { "type": "object", "additionalProperties": false, "properties": { "basePath": { "type": "string" } } },
+      "configurationSchema": { "type": "object", "description": "Restores package-lock.json offline, runs npm run build and packages dist/index.html and its assets. The team chooses project checks. Fixture tools belong to provider certification.", "additionalProperties": false, "properties": { "basePath": { "type": "string" } } },
       "requiredEnvironmentProfileKeys": ["office.windows-x64.node-24.v1", "office.linux-x64.node-24.v1"],
       "certificationFixtures": [
         { "key": "phaser-clean-scaffold", "resource": "fixtures/phaser", "expectedCheckKeys": ["scaffold", "import", "restore", "build", "test", "smoke", "capture", "package", "provenance", "failure-reporting", "duplicate-recovery", "reproducibility"] }
@@ -21,9 +22,10 @@
     },
     {
       "key": "babylon.web-3d.v1",
+      "projectRequirements": [],
       "operations": ["scaffold", "import", "restore", "build", "test", "run", "capture", "package", "publish-preparation"],
       "targetKeys": ["web"],
-      "configurationSchema": { "type": "object", "additionalProperties": false, "properties": { "basePath": { "type": "string" } } },
+      "configurationSchema": { "type": "object", "description": "Restores package-lock.json offline, runs npm run build and packages dist/index.html and its assets. The team chooses project checks. Fixture tools belong to provider certification.", "additionalProperties": false, "properties": { "basePath": { "type": "string" } } },
       "requiredEnvironmentProfileKeys": ["office.windows-x64.node-24.v1", "office.linux-x64.node-24.v1"],
       "certificationFixtures": [
         { "key": "babylon-clean-scaffold", "resource": "fixtures/babylon", "expectedCheckKeys": ["scaffold", "import", "restore", "build", "test", "smoke", "capture", "package", "provenance", "failure-reporting", "duplicate-recovery", "reproducibility"] }
@@ -31,9 +33,10 @@
     },
     {
       "key": "vite.static.v1",
+      "projectRequirements": [],
       "operations": ["restore", "build", "package"],
       "targetKeys": ["web"],
-      "configurationSchema": { "type": "object", "additionalProperties": false, "properties": {} },
+      "configurationSchema": { "type": "object", "description": "Restores package-lock.json offline, runs npm run build and packages dist/index.html and its assets. The team chooses project checks. Fixture tools belong to provider certification.", "additionalProperties": false, "properties": {} },
       "requiredEnvironmentProfileKeys": ["office.windows-x64.node-24.v1", "office.linux-x64.node-24.v1"],
       "certificationFixtures": [
         { "key": "vite-static", "resource": "fixtures/vite", "expectedCheckKeys": ["restore", "build", "package", "provenance", "failure-reporting", "duplicate-recovery", "reproducibility"] }
